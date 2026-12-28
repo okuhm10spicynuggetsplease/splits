@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Splits: run coach</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef2f5;--fg:#10243a;--card:#fff;--track:#1f5fae;--on:#fff;--mark:#f2c230;--line:#c9d4de}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1a2b;--fg:#eef4fa;--card:#152942;--track:#2f74c8;--line:#2b4463}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 Barlow,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:480px;margin:auto;padding:16px}
+h1,h2,.big,.mid{font-family:'Barlow Condensed',sans-serif;margin:8px 0;line-height:1.05}
+h1{font-size:40px}.big{font-size:104px;font-variant-numeric:tabular-nums}.mid{font-size:34px}
+button,input{font:600 17px Barlow,sans-serif;border-radius:8px;padding:14px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+input{width:90px}
+.w{display:block;width:100%;text-align:left;margin:8px 0;border-left:8px solid var(--track)}
+.go{background:var(--track);color:var(--on)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.now{background:var(--track);color:var(--on);border-radius:12px;padding:16px;border-bottom:8px solid var(--mark)}
+li{padding:6px 0;border-bottom:2px solid var(--line)}small{display:block;font-weight:400}
+</style></head><body><main id="m"></main>
+<script>
+const MI=1609.344,$=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let five=load('five','27:00');
+const P={easy:['Easy',105],long:['Long',115],float:['Float',70],tempo:['Tempo',35],ten:['10K effort',15],five:['5K effort',0],fast:['Fast',-15],speed:['Speed',-35]};
+const base=()=>{const[a,b=0]=five.split(':').map(Number);return(a*60+b)/3.10686};
+const mmss=s=>!isFinite(s)?'--:--':Math.floor(Math.round(s)/60)+':'+String(Math.round(s)%60).padStart(2,'0');
+const pace=k=>mmss(base()+P[k][1]);
+const run=(d,k)=>({d,k}),rest=t=>({t});
+const reps=(n,...s)=>Array.from({length:n},()=>s).flat();
+const wrap=s=>[run(1600,'easy'),...s,run(1600,'easy')];
+const W=[
+['Rolling 800s',wrap(reps(5,run(800,'ten'),run(400,'float')))],
+['Pyramid intervals',wrap([400,800,1200,800,400].flatMap(d=>[run(d,d>800?'ten':d>400?'five':'fast'),rest(90)]))],
+['2.75 mile easy run',[run(2.75*MI,'easy')]],
+['3.25 mile long run',[run(3.25*MI,'long')]],
+['Tempo 1200s',wrap(reps(3,run(1200,'tempo'),rest(90)))],
+['600s into 200s',wrap([...reps(4,run(600,'five'),rest(90)),...reps(4,run(200,'speed'),rest(60))])],
+['K200s',wrap(reps(4,run(1000,'ten'),rest(60),run(200,'speed'),rest(90)))],
+['400s into 200s',wrap([...reps(6,run(400,'fast'),rest(75)),...reps(4,run(200,'speed'),rest(60))])],
+['Taper 400s',wrap(reps(6,run(400,'five'),rest(90)))]];
+const label=s=>s.t?`Rest ${s.t} sec`:`${s.d>1600?(s.d/MI).toFixed(2)+' mi':s.d+' m'} ${P[s.k][0].toLowerCase()}`;
+const total=w=>(w[1].reduce((a,s)=>a+(s.d||0),0)/MI).toFixed(2);
+
+function home(){
+const h=load('hist',[]);
+$('m').innerHTML=`<h1>Splits</h1><p><label>Your recent 5K time <input id="f" value="${five}" inputmode="numbers-and-punctuation"></label><small>Minutes:seconds. All target paces come from this.</small></p>`+
+W.map((w,i)=>`<button class="w" data-i="${i}">${w[0]}<small>${total(w)} miles</small></button>`).join('')+
+(h.length?'<h2>Recent runs</h2><ul>'+h.map(x=>`<li>${x}</li>`).join('')+'</ul>':'');
+$('f').onchange=e=>{if(/^\d{1,2}:[0-5]\d$/.test(e.target.value)){five=e.target.value;save('five',five)}else e.target.value=five};
+document.querySelectorAll('.w').forEach(b=>b.onclick=()=>preview(W[b.dataset.i]));
+}
+function preview(w){
+$('m').innerHTML=`<button id="b">Back</button><h1>${w[0]}</h1><p>${total(w)} miles of running</p><ol>${w[1].map(s=>`<li>${label(s)}${s.k?` at ${pace(s.k)} /mi`:''}</li>`).join('')}</ol><button class="go w" id="g">Start run</button>`;
+$('b').onclick=home;$('g').onclick=()=>start(w);scrollTo(0,0);
+}
+
+let R;
+const say=t=>{try{speechSynthesis.speak(new SpeechSynthesisUtterance(t));navigator.vibrate?.(400)}catch(e){}};
+const cue=()=>{const s=R.w[1][R.i];say(label(s)+(s.k?', target '+pace(s.k).replace(':',' '):''))};
+async function awake(){try{R.lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(R&&!document.hidden)awake()});
+function start(w){
+R={w,i:0,dist:0,seg:0,time:0,segTime:0,last:null,pts:[],paused:false,tick:Date.now(),gps:'Waiting for GPS. Go outside and wait before running.',ready:false};
+$('m').innerHTML=`<h2>${w[0]}</h2><div class="now"><div class="mid" id="s"></div><div id="t"></div><div class="big" id="p"></div>current pace per mile<div class="mid" id="left"></div></div><p id="n"></p><div class="row"><div class="mid" id="d"></div><div class="mid" id="c"></div></div><p id="q" role="status"></p><div class="row"><button id="pa">Pause</button><button id="sk">Skip step</button><button id="en">Finish</button></div>`;
+$('pa').onclick=()=>{R.paused=!R.paused;R.last=null;R.pts=[];$('pa').textContent=R.paused?'Resume':'Pause'};
+$('sk').onclick=next;
+$('en').onclick=e=>{if(e.target.dataset.sure)end();else{e.target.dataset.sure=1;e.target.textContent='Tap to confirm';setTimeout(()=>{delete e.target.dataset.sure;e.target.textContent='Finish'},3000)}};
+if(navigator.geolocation)R.watch=navigator.geolocation.watchPosition(fix,err=>{R.gps=err.code==1?'Location is blocked. Allow it in your browser settings, and open this from an https web address.':'GPS signal lost.'},{enableHighAccuracy:true,maximumAge:0});
+else R.gps='This browser has no GPS access.';
+R.timer=setInterval(tick,500);awake();cue();draw();
+}
+function fix({coords:c,timestamp:t}){
+if(c.accuracy>30){R.gps='Weak GPS signal';return}
+R.gps='GPS accurate to '+Math.round(c.accuracy)+' m';
+const p={la:c.latitude,lo:c.longitude,t};
+if(R.paused)return;
+if(!R.last){R.last=p;return}
+const r=Math.PI/180,x=(p.lo-R.last.lo)*r*Math.cos(p.la*r),y=(p.la-R.last.la)*r,m=Math.hypot(x,y)*6371000,dt=(t-R.last.t)/1000;
+if(m<4||dt<=0)return;
+R.last=p;
+if(m/dt>10)return;
+R.dist+=m;R.seg+=m;
+R.pts.push({t:Date.now(),d:R.dist});
+const s=R.w[1][R.i];
+if(s.d&&R.seg>=s.d){const over=R.seg-s.d;next();if(R)R.seg=over}
+}
+function next(){
+R.i++;R.seg=0;R.segTime=0;
+if(R.i>=R.w[1].length){say('Workout complete');end();return}
+cue();draw();
+}
+function tick(){
+const n=Date.now(),dt=(n-R.tick)/1000;R.tick=n;
+if(!R.paused){R.time+=dt;R.segTime+=dt;const s=R.w[1][R.i];if(s.t&&R.segTime>=s.t){next();return}}
+draw();
+}
+function draw(){
+if(!R)return;
+const s=R.w[1][R.i],n=R.w[1][R.i+1];
+R.pts=R.pts.filter(p=>Date.now()-p.t<20000);
+const a=R.pts[0],b=R.pts.at(-1);
+$('s').textContent=label(s);
+$('t').textContent=s.k?`Target ${pace(s.k)} /mi`:'Stand or walk';
+$('p').textContent=b&&b.d>a.d?mmss((b.t-a.t)/1000/(b.d-a.d)*MI):'--:--';
+$('left').textContent=s.t?mmss(Math.max(0,s.t-R.segTime))+' rest left':Math.max(0,Math.round(s.d-R.seg))+' m to go';
+$('n').textContent=`Step ${R.i+1} of ${R.w[1].length}. Next: ${n?label(n):'finish'}`;
+$('d').textContent=(R.dist/MI).toFixed(2)+' mi';
+$('c').textContent=mmss(R.time);
+$('q').textContent=R.gps;
+}
+function end(){
+clearInterval(R.timer);if(R.watch!=null)navigator.geolocation.clearWatch(R.watch);R.lock?.release().catch(()=>{});
+const mi=R.dist/MI,line=`${new Date().toLocaleDateString()}: ${R.w[0]}, ${mi.toFixed(2)} mi in ${mmss(R.time)}${mi>.05?', avg '+mmss(R.time/mi)+' /mi':''}`;
+save('hist',[line,...load('hist',[])].slice(0,10));R=null;home();
+}
+home();
+</script></body></html>
